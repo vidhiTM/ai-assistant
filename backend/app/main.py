@@ -1,0 +1,242 @@
+
+from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
+
+from app.schemas import ChatRequest
+
+from app.services.pdf_service import extract_pdf_text
+from app.services.chunk_service import create_chunks
+from app.services.rag_service import generate_answer
+
+from app.services.vector_service import (
+    store_chunks,
+    search_chunks,
+    get_total_chunks
+)
+
+
+app = FastAPI(
+    title="AI Document Assistant",
+    version="1.0.0"
+)
+
+
+# CORS configuration
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000"
+    ],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"]
+)
+
+
+MAX_FILE_SIZE = 10 * 1024 * 1024
+
+
+# Root API
+
+@app.get("/")
+def root():
+
+    return {
+        "message": "Welcome to AI Document Assistant"
+    }
+
+
+# Health check API
+
+@app.get("/health")
+def health_check():
+
+    return {
+        "status": "healthy"
+    }
+
+
+# PDF upload API
+
+@app.post("/upload")
+async def upload_pdf(file: UploadFile = File(...)):
+
+    # Validate file extension
+
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
+
+        raise HTTPException(
+            status_code=400,
+            detail="Only PDF files are allowed"
+        )
+
+    # Read file content
+
+    file_content = await file.read(MAX_FILE_SIZE + 1)
+
+    # Validate file size
+
+    if len(file_content) > MAX_FILE_SIZE:
+
+        raise HTTPException(
+            status_code=413,
+            detail="File size must not exceed 10 MB"
+        )
+
+    # Validate PDF signature
+
+    if not file_content.startswith(b"%PDF-"):
+
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid PDF file"
+        )
+
+    # Extract PDF text
+
+    try:
+
+        pages = await run_in_threadpool(
+            extract_pdf_text,
+            file_content
+        )
+
+    except Exception:
+
+        raise HTTPException(
+            status_code=422,
+            detail="Unable to read PDF file"
+        )
+
+    # Check readable text
+
+    if not any(page["text"] for page in pages):
+
+        raise HTTPException(
+            status_code=422,
+            detail="No readable text found in PDF"
+        )
+
+    # Create text chunks
+
+    chunks = await run_in_threadpool(
+        create_chunks,
+        pages,
+        file.filename
+    )
+
+    # Generate embeddings and store in ChromaDB
+
+    try:
+
+        stored_chunks = await run_in_threadpool(
+            store_chunks,
+            chunks
+        )
+
+    except Exception as error:
+
+        print("Vector storage error:", error)
+
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to process and store document"
+        )
+
+    # Return upload response
+
+    return {
+        "message": "PDF uploaded and indexed successfully",
+        "filename": file.filename,
+        "total_pages": len(pages),
+        "total_chunks": len(chunks),
+        "stored_chunks": stored_chunks
+    }
+
+
+# Database statistics API
+
+@app.get("/stats")
+def get_stats():
+
+    return {
+        "total_stored_chunks": get_total_chunks()
+    }
+
+
+# Semantic search API
+
+@app.get("/search")
+def search_documents(question: str, top_k: int = 3):
+
+    if not question.strip():
+
+        raise HTTPException(
+            status_code=400,
+            detail="Question cannot be empty"
+        )
+
+    if not 1 <= top_k <= 10:
+
+        raise HTTPException(
+            status_code=400,
+            detail="top_k must be between 1 and 10"
+        )
+
+    try:
+
+        results = search_chunks(
+            question,
+            top_k
+        )
+
+    except Exception as error:
+
+        print("Search error:", error)
+
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to search documents"
+        )
+
+    return {
+        "question": question,
+        "total_results": len(results),
+        "results": results
+    }
+
+
+# RAG Chat API
+
+@app.post("/chat")
+def chat(request: ChatRequest):
+
+    question = request.question.strip()
+
+    if not question:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Question cannot be empty"
+        )
+
+    try:
+
+        result = generate_answer(
+            question,
+            request.top_k
+        )
+
+        return result
+
+    except Exception as error:
+
+        print("Chat error:", error)
+
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to generate answer. Please try again."
+        )

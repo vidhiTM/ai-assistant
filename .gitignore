@@ -1,0 +1,23 @@
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Vector database
+chroma_db/
+
+# Frontend
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+
+# Documents and logs
+*.pdf
+*.loggit status
