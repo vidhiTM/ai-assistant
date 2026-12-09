@@ -99,3 +99,65 @@ def search_chunks(question, top_k=3):
 def get_total_chunks():
 
     return collection.count()
+
+
+def get_uploaded_documents():
+
+    results = collection.get(
+        include=["metadatas"]
+    )
+
+    documents = {}
+
+    for metadata in results["metadatas"]:
+
+        filename = metadata["filename"]
+        page_number = metadata["page_number"]
+
+        if filename not in documents:
+
+            documents[filename] = {
+                "filename": filename,
+                "total_chunks": 0,
+                "pages": set()
+            }
+
+        documents[filename]["total_chunks"] += 1
+        documents[filename]["pages"].add(page_number)
+
+    return [
+        {
+            "filename": document["filename"],
+            "total_chunks": document["total_chunks"],
+            "total_pages": len(document["pages"])
+        }
+        for document in documents.values()
+    ]
+
+
+def document_exists(filename):
+
+    results = collection.get(
+        where={"filename": filename},
+        limit=1,
+        include=["metadatas"]
+    )
+
+    return len(results["ids"]) > 0
+
+
+def delete_document(filename):
+
+    results = collection.get(
+        where={"filename": filename},
+        include=["metadatas"]
+    )
+
+    ids = results["ids"]
+
+    if not ids:
+        return 0
+
+    collection.delete(ids=ids)
+
+    return len(ids)

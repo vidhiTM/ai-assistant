@@ -15,6 +15,12 @@ from app.services.vector_service import (
     get_total_chunks
 )
 
+from app.services.vector_service import (
+    get_uploaded_documents,
+    document_exists,
+    delete_document
+)
+
 
 app = FastAPI(
     title="AI Document Assistant",
@@ -93,6 +99,16 @@ async def upload_pdf(file: UploadFile = File(...)):
         raise HTTPException(
             status_code=400,
             detail="Invalid PDF file"
+        )
+
+
+    # Check duplicate document
+
+    if await run_in_threadpool(document_exists, file.filename):
+
+        raise HTTPException(
+            status_code=409,
+            detail="This document has already been uploaded"
         )
 
     # Extract PDF text
@@ -240,3 +256,30 @@ def chat(request: ChatRequest):
             status_code=503,
             detail="Unable to generate answer. Please try again."
         )
+
+
+@app.get("/documents")
+def list_documents():
+
+    return {
+        "documents": get_uploaded_documents()
+    }
+
+
+@app.delete("/documents")
+def remove_document(filename: str):
+
+    deleted_chunks = delete_document(filename)
+
+    if deleted_chunks == 0:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found"
+        )
+
+    return {
+        "message": "Document deleted successfully",
+        "filename": filename,
+        "deleted_chunks": deleted_chunks
+    }
