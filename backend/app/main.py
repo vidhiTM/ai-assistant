@@ -21,11 +21,25 @@ from app.services.vector_service import (
     delete_document
 )
 
+from fastapi import Header, Depends
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+import httpx
+import re
+
+from app.schemas import ProjectChatRequest
+
+from app.services.project_ai_service import (
+    build_project_context,
+    generate_project_answer
+)
+
 
 app = FastAPI(
     title="AI Document Assistant",
     version="1.0.0"
 )
+
+security = HTTPBearer()
 
 
 # CORS configuration
@@ -283,3 +297,67 @@ def remove_document(filename: str):
         "filename": filename,
         "deleted_chunks": deleted_chunks
     }
+
+
+@app.post("/project-chat")
+def project_chat(
+    request: ProjectChatRequest,
+    x_workspace_slug: str = Header(...),
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+):
+    question = request.question.strip()
+    project_id = request.project_id.strip()
+
+    if not question:
+        raise HTTPException(
+            status_code=400,
+            detail="Question cannot be empty"
+        )
+
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", project_id):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid project ID"
+        )
+
+    token = credentials.credentials.strip()
+
+    if not token:
+        raise HTTPException(
+            status_code=401,
+            detail="Token is required"
+        )
+
+    try:
+        context = build_project_context(
+            token,
+            x_workspace_slug,
+            project_id
+        )
+
+        return {
+            "question": question,
+            "project_id": project_id,
+            "context": context,
+            "message": "Project context fetched successfully"
+        }
+
+    except httpx.HTTPStatusError as error:
+        status = error.response.status_code
+
+        if status in (401, 403, 404):
+            raise HTTPException(
+                status_code=status,
+                detail="Project access denied or unavailable"
+            )
+
+        raise HTTPException(
+            status_code=502,
+            detail="Navik API request failed"
+        )
+
+    except Exception:
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to process project request"
+        )

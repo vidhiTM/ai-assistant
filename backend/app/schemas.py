@@ -15,3 +15,7 @@ class ChatRequest(BaseModel):
         ge=1,
         le=10
     )
+
+class ProjectChatRequest(BaseModel):
+    question: str
+    project_id: str
