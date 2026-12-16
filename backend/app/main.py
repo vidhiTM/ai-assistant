@@ -33,6 +33,15 @@ from app.services.project_ai_service import (
     generate_project_answer
 )
 
+from app.services.project_rag_service import (
+    generate_hybrid_answer
+)
+
+from app.schemas import WorkspaceChatRequest
+
+from app.services.workspace_rag_service import (
+    generate_workspace_answer
+)
 
 app = FastAPI(
     title="AI Document Assistant",
@@ -305,8 +314,10 @@ def project_chat(
     x_workspace_slug: str = Header(...),
     credentials: HTTPAuthorizationCredentials = Depends(security)
 ):
+
     question = request.question.strip()
     project_id = request.project_id.strip()
+    workspace_slug = x_workspace_slug.strip()
 
     if not question:
         raise HTTPException(
@@ -314,10 +325,28 @@ def project_chat(
             detail="Question cannot be empty"
         )
 
-    if not re.fullmatch(r"[a-zA-Z0-9_-]+", project_id):
+    if len(question) > 2000:
+        raise HTTPException(
+            status_code=400,
+            detail="Question is too long"
+        )
+
+    if not re.fullmatch(
+        r"[a-zA-Z0-9_-]+",
+        project_id
+    ):
         raise HTTPException(
             status_code=400,
             detail="Invalid project ID"
+        )
+
+    if not re.fullmatch(
+        r"[a-zA-Z0-9_-]+",
+        workspace_slug
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid workspace slug"
         )
 
     token = credentials.credentials.strip()
@@ -329,23 +358,27 @@ def project_chat(
         )
 
     try:
-        context = build_project_context(
+
+        return generate_hybrid_answer(
             token,
-            x_workspace_slug,
-            project_id
+            workspace_slug,
+            project_id,
+            question
         )
 
-        return {
-            "question": question,
-            "project_id": project_id,
-            "context": context,
-            "message": "Project context fetched successfully"
-        }
+    except PermissionError:
+
+        raise HTTPException(
+            status_code=403,
+            detail="Workspace or project access denied"
+        )
 
     except httpx.HTTPStatusError as error:
+
         status = error.response.status_code
 
         if status in (401, 403, 404):
+
             raise HTTPException(
                 status_code=status,
                 detail="Project access denied or unavailable"
@@ -357,7 +390,85 @@ def project_chat(
         )
 
     except Exception:
+
         raise HTTPException(
             status_code=503,
-            detail="Unable to process project request"
+            detail="Unable to generate project answer"
+        )
+
+
+@app.post("/workspace-chat")
+def workspace_chat(
+    request: WorkspaceChatRequest,
+    x_workspace_slug: str = Header(...),
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+):
+
+    question = request.question.strip()
+    workspace_slug = x_workspace_slug.strip()
+    token = credentials.credentials.strip()
+
+    if not question:
+        raise HTTPException(
+            status_code=400,
+            detail="Question cannot be empty"
+        )
+
+    if len(question) > 2000:
+        raise HTTPException(
+            status_code=400,
+            detail="Question is too long"
+        )
+
+    if not re.fullmatch(
+        r"[a-zA-Z0-9_-]+",
+        workspace_slug
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid workspace slug"
+        )
+
+    if not token:
+        raise HTTPException(
+            status_code=401,
+            detail="Token is required"
+        )
+
+    try:
+
+        return generate_workspace_answer(
+            token,
+            workspace_slug,
+            question
+        )
+
+    except PermissionError:
+
+        raise HTTPException(
+            status_code=403,
+            detail="Workspace access denied"
+        )
+
+    except httpx.HTTPStatusError as error:
+
+        status = error.response.status_code
+
+        if status in (401, 403, 404):
+
+            raise HTTPException(
+                status_code=status,
+                detail="Workspace access denied or unavailable"
+            )
+
+        raise HTTPException(
+            status_code=502,
+            detail="Navik API request failed"
+        )
+
+    except Exception:
+
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to generate workspace answer"
         )

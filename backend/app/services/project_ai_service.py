@@ -1,5 +1,6 @@
 import json
 from app.services.rag_service import get_chat_model
+from collections import Counter
 
 from app.services.navik_api_service import (
     get_project_details,
@@ -7,6 +8,46 @@ from app.services.navik_api_service import (
     get_all_paginated_data
 )
 
+def summarize_issues(issues):
+    status_counts = Counter()
+    priority_counts = Counter()
+    type_counts = Counter()
+
+    completed = 0
+    incomplete = 0
+    unknown = 0
+
+    for issue in issues:
+        column = issue.get("board_column") or {}
+
+        if issue.get("board_column_id") is None:
+            status = "No board column assigned"
+        else:
+            status = column.get("title") or "Unknown"
+        
+        priority = issue.get("priority") or "Unknown"
+        issue_type = issue.get("type") or "Unknown"
+
+        status_counts[status] += 1
+        priority_counts[priority] += 1
+        type_counts[issue_type] += 1
+
+        if column.get("is_done_column") is True:
+            completed += 1
+        elif column.get("is_done_column") is False:
+            incomplete += 1
+        else:
+            unknown += 1
+
+    return {
+        "total_issues": len(issues),
+        "completed_issues": completed,
+        "incomplete_issues": incomplete,
+        "unknown_completion_status": unknown,
+        "status_breakdown": dict(status_counts),
+        "priority_breakdown": dict(priority_counts),
+        "type_breakdown": dict(type_counts)
+    }
 
 def build_project_context(token, workspace_slug, project_id):
 
@@ -45,7 +86,7 @@ def build_project_context(token, workspace_slug, project_id):
             "key": project.get("key"),
             "status": project.get("status")
         },
-        "total_issues": len(issues),
+        "issue_summary": summarize_issues(issues),
         "total_members": len(members),
         "total_sprints": len(sprints)
     }

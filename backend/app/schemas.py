@@ -19,3 +19,6 @@ class ChatRequest(BaseModel):
 class ProjectChatRequest(BaseModel):
     question: str
     project_id: str
+
+class WorkspaceChatRequest(BaseModel):
+    question: str

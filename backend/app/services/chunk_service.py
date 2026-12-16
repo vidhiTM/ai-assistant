@@ -29,3 +29,33 @@ def create_chunks(pages, filename):
             })
 
     return chunks
+
+def create_project_chunks(documents, workspace_id):
+
+    text_splitter = RecursiveCharacterTextSplitter(
+        chunk_size=1000,
+        chunk_overlap=200
+    )
+
+    chunks = []
+
+    for document in documents:
+
+        document_chunks = text_splitter.split_text(
+            document["text"]
+        )
+
+        for index, chunk in enumerate(document_chunks, start=1):
+
+            chunks.append({
+                "workspace_id": str(workspace_id),
+                "project_id": document["project_id"],
+                "document_id": document["document_id"],
+                "title": document["title"],
+                "visibility": document["visibility"],
+                "updated_at": document["updated_at"],
+                "chunk_id": index,
+                "text": chunk
+            })
+
+    return chunks
