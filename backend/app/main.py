@@ -1,3 +1,4 @@
+import os
 
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -34,7 +35,8 @@ from app.services.project_ai_service import (
 )
 
 from app.services.project_rag_service import (
-    generate_hybrid_answer
+    generate_hybrid_answer,
+    LLMDisabledError
 )
 
 from app.schemas import WorkspaceChatRequest
@@ -50,18 +52,43 @@ app = FastAPI(
 
 security = HTTPBearer()
 
+def require_pdf_demo_enabled():
+
+    if os.getenv(
+        "ENABLE_PDF_DEMO",
+        "false"
+    ).lower() != "true":
+
+        raise HTTPException(
+            status_code=404,
+            detail="Endpoint unavailable"
+        )
+
 
 # CORS configuration
 
+allowed_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "NAVIK_ALLOWED_ORIGINS",
+        "http://localhost:3000,"
+        "http://127.0.0.1:3000,"
+        "http://localhost:3001,"
+        "http://127.0.0.1:3001"
+    ).split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://127.0.0.1:3000"
-    ],
+    allow_origins=allowed_origins,
     allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"]
+    allow_methods=["GET", "POST", "DELETE"],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+        "X-Workspace-Slug"
+    ]
 )
 
 
@@ -90,7 +117,7 @@ def health_check():
 
 # PDF upload API
 
-@app.post("/upload")
+@app.post("/upload", dependencies=[Depends(require_pdf_demo_enabled)])
 async def upload_pdf(file: UploadFile = File(...)):
 
     # Validate file extension
@@ -198,7 +225,7 @@ async def upload_pdf(file: UploadFile = File(...)):
 
 # Database statistics API
 
-@app.get("/stats")
+@app.get("/stats", dependencies=[Depends(require_pdf_demo_enabled)])
 def get_stats():
 
     return {
@@ -208,7 +235,7 @@ def get_stats():
 
 # Semantic search API
 
-@app.get("/search")
+@app.get("/search", dependencies=[Depends(require_pdf_demo_enabled)])
 def search_documents(question: str, top_k: int = 3):
 
     if not question.strip():
@@ -250,7 +277,7 @@ def search_documents(question: str, top_k: int = 3):
 
 # RAG Chat API
 
-@app.post("/chat")
+@app.post("/chat", dependencies=[Depends(require_pdf_demo_enabled)])
 def chat(request: ChatRequest):
 
     question = request.question.strip()
@@ -281,7 +308,7 @@ def chat(request: ChatRequest):
         )
 
 
-@app.get("/documents")
+@app.get("/documents", dependencies=[Depends(require_pdf_demo_enabled)])
 def list_documents():
 
     return {
@@ -289,7 +316,7 @@ def list_documents():
     }
 
 
-@app.delete("/documents")
+@app.delete("/documents", dependencies=[Depends(require_pdf_demo_enabled)])
 def remove_document(filename: str):
 
     deleted_chunks = delete_document(filename)
@@ -366,6 +393,17 @@ def project_chat(
             question
         )
 
+    except LLMDisabledError:
+
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Advanced AI features are currently disabled. "
+                "You can still ask about project counts, "
+                "task statistics and task details."
+            )
+        )
+
     except PermissionError:
 
         raise HTTPException(
@@ -387,6 +425,20 @@ def project_chat(
         raise HTTPException(
             status_code=502,
             detail="Navik API request failed"
+        )
+
+    except httpx.TimeoutException:
+
+        raise HTTPException(
+            status_code=504,
+            detail="Navik API request timed out"
+        )
+
+    except httpx.RequestError:
+
+        raise HTTPException(
+            status_code=502,
+            detail="Unable to connect to Navik API"
         )
 
     except Exception:
@@ -443,6 +495,17 @@ def workspace_chat(
             question
         )
 
+    except LLMDisabledError:
+
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Advanced AI features are currently disabled. "
+                "You can still ask about project counts, "
+                "task statistics and task details."
+            )
+        )
+
     except PermissionError:
 
         raise HTTPException(
@@ -464,6 +527,20 @@ def workspace_chat(
         raise HTTPException(
             status_code=502,
             detail="Navik API request failed"
+        )
+
+    except httpx.TimeoutException:
+
+        raise HTTPException(
+            status_code=504,
+            detail="Navik API request timed out"
+        )
+
+    except httpx.RequestError:
+
+        raise HTTPException(
+            status_code=502,
+            detail="Unable to connect to Navik API"
         )
 
     except Exception:

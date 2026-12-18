@@ -1,4 +1,6 @@
+
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 from app.services.navik_api_service import (
     get_workspace_details,
@@ -39,13 +41,29 @@ def build_workspace_context(token, workspace_slug):
     incomplete_issues = 0
     unknown_issues = 0
 
-    for project_id in accessible_projects:
+    # Fetch individual project context
+    def fetch_project_context(project_id):
 
         context = build_project_context(
             token,
             workspace_slug,
             project_id
         )
+
+        return project_id, context
+
+    # Retrieve project data concurrently
+    with ThreadPoolExecutor(max_workers=4) as executor:
+
+        results = list(
+            executor.map(
+                fetch_project_context,
+                accessible_projects
+            )
+        )
+
+    # Aggregate project statistics
+    for project_id, context in results:
 
         summary = context["issue_summary"]
 

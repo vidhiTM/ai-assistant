@@ -25,16 +25,45 @@ from app.services.project_ai_service import (
     generate_project_answer
 )
 
+from app.services.discussion_service import (
+    build_discussion_context,
+    get_project_meeting_notes
+)
+
+from app.services.question_service import (
+    detect_question_intent,
+    prepare_statistics_context,
+    prepare_task_context
+)
+
+from app.services.context_service import ContextLimitError
+
+from app.services.question_service import generate_direct_answer
 
 rag_lock = RLock()
+
+class LLMDisabledError(RuntimeError):
+    pass
 
 
 def build_hybrid_context(
     token,
     workspace_slug,
     project_id,
-    question
+    question,
+    existing_context=None
 ):
+
+    if (
+        detect_question_intent(question) == "hybrid"
+        and os.getenv(
+            "ENABLE_NAVIK_LLM",
+            "false"
+        ).lower() != "true"
+    ):
+        raise LLMDisabledError(
+            "Navik AI data processing is disabled"
+        )
 
     with rag_lock:
 
@@ -46,16 +75,64 @@ def build_hybrid_context(
 
         workspace_id = access["workspace_id"]
 
-        context = build_project_context(
-            token,
-            workspace_slug,
-            project_id
-        )
+        if existing_context is None:
+
+            context = build_project_context(
+                token,
+                workspace_slug,
+                project_id
+            )
+
+        else:
+
+            context = dict(existing_context)
+
+            if any(
+                str(issue.get("project_id")) != str(project_id)
+                for issue in context["issues"]
+            ):
+                raise PermissionError("Issue project mismatch")
+            
+
+        intent = detect_question_intent(question)
+
+        if intent == "statistics":
+
+            return prepare_statistics_context(context)
+
+        if intent == "tasks":
+
+            return prepare_task_context(
+                context,
+                question
+            )
 
         documents = get_authorized_project_documents(
             token,
             workspace_slug,
             project_id
+        )
+
+        meetings = get_project_meeting_notes(
+            token,
+            workspace_slug,
+            project_id
+        )
+
+        documents = list({
+            str(document["id"]): document
+            for document in documents + meetings
+        }.values())
+
+        context.update(
+            build_discussion_context(
+                token,
+                workspace_slug,
+                project_id,
+                context["issues"],
+                documents=documents,
+                meetings=meetings
+            )
         )
 
         prepared_documents = prepare_project_documents(
@@ -64,6 +141,7 @@ def build_hybrid_context(
         )
 
         allowed_document_ids = []
+        authorized_chunks = {}
 
         for document in prepared_documents:
 
@@ -71,6 +149,15 @@ def build_hybrid_context(
                 [document],
                 workspace_id
             )
+
+            for chunk in chunks:
+
+                identity = (
+                    str(chunk["document_id"]),
+                    str(chunk["chunk_id"])
+                )
+
+                authorized_chunks[identity] = chunk
 
             sync_document_chunks(
                 workspace_id,
@@ -91,12 +178,34 @@ def build_hybrid_context(
             top_k=3
         )
 
+        for chunk in relevant_chunks:
+
+            identity = (
+                str(chunk["document_id"]),
+                str(chunk["chunk_id"])
+            )
+
+            current_chunk = authorized_chunks.get(identity)
+
+            if (
+                current_chunk is None
+                or str(chunk.get("workspace_id")) != str(workspace_id)
+                or str(chunk.get("project_id")) != str(project_id)
+                or chunk.get("text") != current_chunk.get("text")
+                or chunk.get("title") != current_chunk.get("title")
+            ):
+
+                raise PermissionError(
+                    "Retrieved document content mismatch"
+                )
+
         context["relevant_documents"] = [
             {
                 "document_id": chunk["document_id"],
                 "title": chunk["title"],
                 "text": chunk["text"],
-                "chunk_id": chunk["chunk_id"]
+                "chunk_id": chunk["chunk_id"],
+                "distance": chunk["distance"]
             }
             for chunk in relevant_chunks
         ]
@@ -111,15 +220,6 @@ def generate_hybrid_answer(
     question
 ):
 
-    if os.getenv(
-        "ENABLE_NAVIK_LLM",
-        "false"
-    ).lower() != "true":
-
-        raise RuntimeError(
-            "Navik AI data processing is disabled"
-        )
-
     context = build_hybrid_context(
         token,
         workspace_slug,
@@ -127,10 +227,31 @@ def generate_hybrid_answer(
         question
     )
 
-    answer = generate_project_answer(
-        question,
-        context
-    )
+    direct_answer = generate_direct_answer(context, question)
+
+    if direct_answer is not None:
+        return {
+            "question": question,
+            "project_id": project_id,
+            "answer": direct_answer,
+            "sources": []
+        }
+
+    try:
+
+        answer = generate_project_answer(
+            question,
+            context
+        )
+
+    except ContextLimitError as error:
+
+        return {
+            "question": question,
+            "project_id": project_id,
+            "answer": str(error),
+            "sources": []
+        }
 
     sources = [
         {

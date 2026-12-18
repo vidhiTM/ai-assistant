@@ -9,6 +9,7 @@ load_dotenv(BASE_DIR / ".env")
 NAVIK_API_BASE_URL = os.getenv("NAVIK_API_BASE_URL")
 
 
+
 def get_projects(token: str, workspace_slug: str):
 
     headers = {
@@ -88,15 +89,22 @@ def get_project_documents(token, workspace_slug, project_id):
 
 
 def get_all_paginated_data(token, workspace_slug, endpoint):
+
     all_items = []
     page = 1
 
     while True:
+
+        params = {"page": page}
+
+        if endpoint.endswith("/issues"):
+            params["per_page"] = 100
+
         response = get_project_data(
             token,
             workspace_slug,
             endpoint,
-            params={"page": page}
+            params=params
         )
 
         all_items.extend(response["data"])
@@ -112,7 +120,6 @@ def get_all_paginated_data(token, workspace_slug, endpoint):
         page += 1
 
     return all_items
-
 
 def get_workspace_details(token, workspace_slug):
 
