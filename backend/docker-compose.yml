@@ -1,0 +1,38 @@
+services:
+  ai-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    container_name: navik-ai-backend
+
+    ports:
+      - "127.0.0.1:8001:8001"
+
+    env_file:
+      - .env
+
+    environment:
+      NAVIK_API_BASE_URL: "http://host.docker.internal:8000/api/v1"
+      ENABLE_NAVIK_LLM: "false"
+      ENABLE_NAVIK_COMMENTS: "false"
+      ENABLE_PDF_DEMO: "false"
+
+    volumes:
+      - ai_chroma_data:/app/chroma_db
+
+    restart: unless-stopped
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=5)"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+volumes:
+  ai_chroma_data:
