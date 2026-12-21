@@ -60,7 +60,7 @@ def summarize_issues(issues):
         "type_breakdown": dict(type_counts)
     }
 
-def build_project_context(token, workspace_slug, project_id):
+def build_project_context(token, workspace_slug, project_id, issues_only=False):
 
     project = get_project_details(
         token, workspace_slug, project_id
@@ -75,15 +75,20 @@ def build_project_context(token, workspace_slug, project_id):
         f"projects/{project_id}/issues"
     )
 
-    members = get_project_members(
-        token, workspace_slug, project_id
-    )["data"]
+    members = []
+    sprints = []
 
-    sprints = get_all_paginated_data(
-        token,
-        workspace_slug,
-        f"projects/{project_id}/sprints"
-    )
+    if not issues_only:
+
+        members = get_project_members(
+            token, workspace_slug, project_id
+        )["data"]
+
+        sprints = get_all_paginated_data(
+            token,
+            workspace_slug,
+            f"projects/{project_id}/sprints"
+        )
 
     if any(
         str(item["project_id"]) != str(project_id)
@@ -111,9 +116,9 @@ def build_project_context(token, workspace_slug, project_id):
 
         "issues": issue_details,
 
-        "total_members": len(members),
+        "total_members": None if issues_only else len(members),
 
-        "total_sprints": len(sprints)
+        "total_sprints": None if issues_only else len(sprints)
     }
 
     return context

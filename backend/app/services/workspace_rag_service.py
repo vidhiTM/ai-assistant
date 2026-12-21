@@ -24,7 +24,8 @@ from app.services.context_service import (
 from app.services.question_service import (
     detect_question_intent,
     prepare_statistics_context,
-    prepare_task_context
+    prepare_task_context,
+    is_summary_analysis_question
 )
 
 from app.services.batch_service import (
@@ -32,6 +33,20 @@ from app.services.batch_service import (
 )
 
 from app.services.question_service import generate_direct_answer
+
+from app.services.context_service import (
+    prepare_project_comparison_context
+)
+
+from app.services.question_service import (
+    is_project_comparison_question
+)
+
+from app.services.intent_service import understand_question
+
+from app.services.analytics_service import (
+    generate_analytics_answer
+)
 
 def build_workspace_hybrid_context(
     token,
@@ -50,7 +65,8 @@ def build_workspace_hybrid_context(
 
     context = build_workspace_context(
         token,
-        workspace_slug
+        workspace_slug,
+        issues_only=True
     )
 
     intent = detect_question_intent(question)
@@ -65,6 +81,17 @@ def build_workspace_hybrid_context(
             context,
             question
         )
+
+    if is_project_comparison_question(question):
+
+        return prepare_project_comparison_context(context)
+
+    if is_summary_analysis_question(question):
+
+        context["retrieval_mode"] = "analysis"
+        context["relevant_documents"] = []
+
+        return context
 
     relevant_documents = []
 
@@ -103,6 +130,42 @@ def generate_workspace_answer(
     workspace_slug,
     question
 ):
+
+    if (
+        detect_question_intent(question) == "hybrid"
+        and os.getenv(
+            "ENABLE_NAVIK_LLM", "false"
+        ).lower() == "true"
+    ):
+
+        intent = understand_question(question)
+
+        if (
+            intent.operation == "workload"
+            or (
+                intent.operation in ("count", "list")
+                and intent.entity == "issues"
+            )
+        ):
+
+            context = build_workspace_context(
+                token,
+                workspace_slug
+            )
+
+            answer = generate_analytics_answer(
+                context,
+                intent
+            )
+
+            if answer is not None:
+
+                return {
+                    "question": question,
+                    "workspace_id": context["workspace"]["id"],
+                    "answer": answer,
+                    "sources": []
+                }
 
     context = build_workspace_hybrid_context(
         token,
@@ -225,6 +288,16 @@ Rules:
 40. Do not assume unknown completion or overdue status is false.
 41. If multiple assignees or issue keys match, distinguish them using available project names and issue keys.
 42. If descriptions or discussions were omitted, do not invent their contents.
+43. For project_comparison mode, include every accessible project.
+44. Keep confirmed incomplete and unknown completion counts separate.
+45. Never classify unknown completion status as unresolved.
+46. Overdue and priority categories may overlap. Do not add them together.
+47. Issue examples are illustrative, not exhaustive lists.
+48. Completion percentage does not establish historical progress speed.
+49. Base intervention recommendations on confirmed overdue and incomplete critical issues.
+50. Use the supplied completion percentages and statistics without changing their values.
+51. Do not claim documents, discussions or meeting notes were analyzed when they were not retrieved.
+52. For project comparisons, use a concise Markdown table followed by recommendations.
 
 WORKSPACE CONTEXT:
 {context_json}

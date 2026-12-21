@@ -33,12 +33,19 @@ from app.services.discussion_service import (
 from app.services.question_service import (
     detect_question_intent,
     prepare_statistics_context,
-    prepare_task_context
+    prepare_task_context,
+    is_summary_analysis_question
 )
 
 from app.services.context_service import ContextLimitError
 
 from app.services.question_service import generate_direct_answer
+
+from app.services.intent_service import understand_question
+
+from app.services.analytics_service import (
+    generate_analytics_answer
+)
 
 rag_lock = RLock()
 
@@ -80,7 +87,8 @@ def build_hybrid_context(
             context = build_project_context(
                 token,
                 workspace_slug,
-                project_id
+                project_id,
+                issues_only=True
             )
 
         else:
@@ -106,6 +114,13 @@ def build_hybrid_context(
                 context,
                 question
             )
+
+        if is_summary_analysis_question(question):
+
+            context["retrieval_mode"] = "analysis"
+            context["relevant_documents"] = []
+
+            return context
 
         documents = get_authorized_project_documents(
             token,
@@ -219,6 +234,49 @@ def generate_hybrid_answer(
     project_id,
     question
 ):
+
+    if (
+        detect_question_intent(question) == "hybrid"
+        and os.getenv(
+            "ENABLE_NAVIK_LLM", "false"
+        ).lower() == "true"
+    ):
+
+        validate_project_access(
+            token,
+            workspace_slug,
+            project_id
+        )
+
+        intent = understand_question(question)
+
+        if (
+            intent.operation == "workload"
+            or (
+                intent.operation in ("count", "list")
+                and intent.entity == "issues"
+            )
+        ):
+
+            context = build_project_context(
+                token,
+                workspace_slug,
+                project_id
+            )
+
+            answer = generate_analytics_answer(
+                context,
+                intent
+            )
+
+            if answer is not None:
+
+                return {
+                    "question": question,
+                    "project_id": project_id,
+                    "answer": answer,
+                    "sources": []
+                }
 
     context = build_hybrid_context(
         token,

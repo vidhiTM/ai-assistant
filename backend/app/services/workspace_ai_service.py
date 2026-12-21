@@ -12,7 +12,7 @@ from app.services.project_ai_service import (
 )
 
 
-def build_workspace_context(token, workspace_slug):
+def build_workspace_context(token, workspace_slug, issues_only=False):
 
     workspace = get_workspace_details(
         token,
@@ -47,7 +47,8 @@ def build_workspace_context(token, workspace_slug):
         context = build_project_context(
             token,
             workspace_slug,
-            project_id
+            project_id,
+            issues_only=issues_only
         )
 
         return project_id, context

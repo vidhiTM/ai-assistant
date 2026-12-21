@@ -433,3 +433,55 @@ def generate_direct_answer(context, question):
         return generate_task_answer(context, question)
 
     return None
+
+
+def is_summary_analysis_question(question):
+
+    text = normalize_question(question)
+
+    detailed_content_keywords = (
+        "document", "requirement", "comment",
+        "discussion", "meeting", "mom",
+        "decision", "conversation", "description",
+        "blocker", "root cause", "action item"
+    )
+
+    if any(word in text for word in detailed_content_keywords):
+        return False
+
+    analysis_keywords = (
+        "compare", "comparison", "summarize",
+        "summary", "overview", "progress",
+        "analyze", "analyse", "prioritize",
+        "priority", "priorities", "workload",
+        "performance", "intervention",
+        "immediate attention", "recommend"
+    )
+
+    return any(word in text for word in analysis_keywords)
+
+def is_project_comparison_question(question):
+
+    text = normalize_question(question)
+
+    if not is_summary_analysis_question(question):
+        return False
+
+    if re.search(
+        r"\b(assignee|assignees|employee|employees|"
+        r"workload|member|members|list|each issue|"
+        r"every issue|each task|every task|"
+        r"all issues|all tasks|issue keys|task details)\b",
+        text
+    ):
+        return False
+
+    return (
+        bool(re.search(r"\bprojects\b", text))
+        and bool(re.search(
+            r"\b(compare|comparison|progress|"
+            r"progressing|intervention|overview|"
+            r"summary|performance)\b",
+            text
+        ))
+    )

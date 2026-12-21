@@ -1,5 +1,6 @@
 services:
   ai-backend:
+    init: true
     build:
       context: .
       dockerfile: Dockerfile
@@ -14,8 +15,8 @@ services:
 
     environment:
       NAVIK_API_BASE_URL: "http://host.docker.internal:8000/api/v1"
-      ENABLE_NAVIK_LLM: "false"
-      ENABLE_NAVIK_COMMENTS: "false"
+      ENABLE_NAVIK_LLM: "true"
+      ENABLE_NAVIK_COMMENTS: "true"
       ENABLE_PDF_DEMO: "false"
 
     volumes:

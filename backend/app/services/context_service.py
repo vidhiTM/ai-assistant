@@ -151,3 +151,98 @@ def serialize_prompt_context(context):
     # Never silently remove issue records,
     # comments or document content.
     return serialize_context(reduced)
+
+
+def prepare_project_comparison_context(context):
+
+    project_summaries = []
+
+    for project in context.get("projects", []):
+
+        issues = project.get("issues", [])
+        summary = project.get("issue_summary", {})
+
+        overdue = [
+            issue for issue in issues
+            if issue.get("is_overdue") is True
+        ]
+
+        critical_pending = [
+            issue for issue in issues
+            if str(issue.get("priority")).lower() == "critical"
+            and issue.get("completion_status") == "incomplete"
+        ]
+
+        high_pending = [
+            issue for issue in issues
+            if str(issue.get("priority")).lower() == "high"
+            and issue.get("completion_status") == "incomplete"
+        ]
+
+        total = summary.get("total_issues")
+        completed = summary.get("completed_issues")
+
+        completion_rate = (
+            round(completed / total * 100, 2)
+            if isinstance(total, int)
+            and total > 0
+            and isinstance(completed, int)
+            else None
+        )
+
+        def issue_example(issue):
+            return {
+                "key": issue.get("key"),
+                "title": issue.get("title"),
+                "status": issue.get("status"),
+                "priority": issue.get("priority"),
+                "completion_status": issue.get("completion_status"),
+                "due_date": issue.get("due_date"),
+                "is_overdue": issue.get("is_overdue")
+            }
+
+        project_summaries.append({
+            "project_id": project["project_id"],
+            "project": project.get("project", {}),
+            "issue_summary": summary,
+            "task_summary": project.get("task_summary", {}),
+            "completion_rate_percent": completion_rate,
+            "total_members": project.get("total_members"),
+            "total_sprints": project.get("total_sprints"),
+            "overdue_count": len(overdue),
+            "critical_pending_count": len(critical_pending),
+            "high_priority_pending_count": len(high_pending),
+            "overdue_examples": [
+                issue_example(issue)
+                for issue in overdue[:5]
+            ],
+            "critical_pending_examples": [
+                issue_example(issue)
+                for issue in critical_pending[:5]
+            ],
+            "high_priority_pending_examples": [
+                issue_example(issue)
+                for issue in high_pending[:5]
+            ]
+        })
+
+    return {
+        "workspace": context["workspace"],
+        "total_accessible_projects": context.get(
+            "total_accessible_projects"
+        ),
+        "project_status_breakdown": context.get(
+            "project_status_breakdown", {}
+        ),
+        "issue_summary": context.get("issue_summary", {}),
+        "retrieval_mode": "project_comparison",
+        "projects": project_summaries,
+        "relevant_documents": [],
+        "data_limitations": [
+            "Issue examples are limited to five per category.",
+            "Unknown completion status is not confirmed incomplete.",
+            "Priority and overdue categories may overlap.",
+            "Completion percentage is a current snapshot, not progress speed.",
+            "Documents, comments and meeting notes were not retrieved."
+        ]
+    }
